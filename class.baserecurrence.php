@@ -661,7 +661,10 @@ abstract class BaseRecurrence {
 		// Set props
 		$propsToSet[$this->proptags["recurring_data"]] = $rdata;
 		$propsToSet[$this->proptags["recurring"]] = true;
-		$propsToSet[$this->proptags["meetingrecurring"]] = true;
+		// callers may pass property tags without this one
+		if (isset($this->proptags["meetingrecurring"])) {
+			$propsToSet[$this->proptags["meetingrecurring"]] = true;
+		}
 		$this->setRecurrenceTimezone($propsToSet);
 		mapi_setprops($this->message, $propsToSet);
 	}
@@ -2083,7 +2086,7 @@ abstract class BaseRecurrence {
 			$item[$this->proptags["subject"]] = $exception["subject"];
 		}
 
-		if (isset($exception["label"])) {
+		if (isset($exception["label"], $this->proptags["label"])) {
 			$item[$this->proptags["label"]] = $exception["label"];
 		}
 

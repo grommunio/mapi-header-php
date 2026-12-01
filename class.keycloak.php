@@ -306,7 +306,6 @@ class KeyCloak {
 
 		$response = curl_exec($request);
 		$response_code = curl_getinfo($request, CURLINFO_HTTP_CODE);
-		curl_close($request);
 
 		return [
 			'code' => $response_code,
