@@ -34,7 +34,7 @@ class TaskRequestResponseTest extends TestCase {
 			],
 			'Update' => $updated,
 			'Complete' => $updated,
-			'Unknown' => [[0, 0, 0, 0], [0, 0, 0, 0]],
+			'Unknown' => [[0, tdsOWNNEW, 0, 0], [0, tdsOWNNEW, 0, 0]],
 		];
 	}
 

@@ -224,6 +224,10 @@ abstract class BaseRecurrence {
 		unset($rdata);
 		$this->parseAppointmentRecurrence($blob, $ret, $exc_base_dates, $offset);
 
+		if ($ret["regen"] == 1) {
+			$this->calcRegenValues($ret);
+		}
+
 		return $ret;
 	}
 
@@ -327,15 +331,16 @@ abstract class BaseRecurrence {
 		}
 
 		$data = unpack("Vconst1/Veveryn/Vregen", $rdata);
-		if ($data["everyn"] > 99) {
-			return false;
-		}
-
-		$rdata = substr($rdata, 12);
-		$ret["everyn"] = $data["everyn"];
+		// the period is saved as minutes for regenerating recurrences
+		$ret["everyn"] = $data["regen"] == 1 ? $data["everyn"] / 10080 : $data["everyn"];
 		$ret["regen"] = $data["regen"];
 		$ret["weekdays"] = 0;
 
+		if ($ret["everyn"] > 99) {
+			unset($ret["everyn"], $ret["regen"], $ret["weekdays"]);
+			return false;
+		}
+		$rdata = substr($rdata, 12);
 		if ($data["regen"] == 0) {
 			$data = unpack("Vweekdays", $rdata);
 			$rdata = substr($rdata, 4);
@@ -398,7 +403,7 @@ abstract class BaseRecurrence {
 			return null;
 		}
 
-		$data = unpack("Vterm/Vnumoccur/Vconst2/Vnumexcept", $rdata);
+		$data = unpack("Vterm/Vnumoccur/Vfirstdow/Vnumexcept", $rdata);
 		$rdata = substr($rdata, 16);
 		if (!in_array($data["term"], [IDC_RCEV_PAT_ERB_END, IDC_RCEV_PAT_ERB_AFTERNOCCUR, IDC_RCEV_PAT_ERB_NOEND, 0xFFFFFFFF], true)) {
 			return null;
@@ -406,7 +411,7 @@ abstract class BaseRecurrence {
 
 		$ret["term"] = (int) $data["term"] > 0x2000 ? (int) $data["term"] - 0x2000 : $data["term"];
 		$ret["numoccur"] = $data["numoccur"];
-		$ret["first_dow"] = $data["const2"];
+		$ret["first_dow"] = $data["firstdow"];
 		$ret["numexcept"] = $data["numexcept"];
 
 		// exc_base_dates are *all* the base dates that have been either deleted or modified
@@ -591,8 +596,10 @@ abstract class BaseRecurrence {
 
 	/**
 	 * Saves the recurrence data to the recurrence property.
+	 *
+	 * @param bool $isTask indicates whether a task recurrence is being saved
 	 */
-	public function saveRecurrence(): void {
+	public function saveRecurrence(bool $isTask = false): void {
 		// Only save if a message was passed
 		if (!isset($this->message)) {
 			return;
@@ -644,20 +651,23 @@ abstract class BaseRecurrence {
 		}
 		$rdata .= $range;
 
-		$propsToSet = $this->getRecurrenceProperties();
-
-		// Default data
-		// Second item (0x08) indicates the Outlook version (see documentation at the bottom of this file for more information)
-		if (isset($this->recur["startocc"], $this->recur["endocc"])) {
-			// Set start and endtime in minutes
-			$rdata .= pack("VVVV", 0x3006, 0x3009, (int) $this->recur["startocc"], (int) $this->recur["endocc"]);
+		if ($isTask) {
+			$propsToSet = $this->getTaskRecurrenceProperties();
 		}
 		else {
-			$rdata .= pack("VV", 0x3006, 0x3009);
+			$propsToSet = $this->getAppointmentRecurrenceProperties();
+			// Default data - for appointments only
+			// Second item (0x08) indicates the Outlook version (see documentation at the bottom of this file for more information)
+			if (isset($this->recur["startocc"], $this->recur["endocc"])) {
+				// Set start and endtime in minutes
+				$rdata .= pack("VVVV", 0x3006, 0x3009, (int) $this->recur["startocc"], (int) $this->recur["endocc"]);
+			}
+			else {
+				$rdata .= pack("VV", 0x3006, 0x3009);
+			}
+
+			$rdata .= $this->serializeRecurrenceExceptions($this->recur["changed_occurrences"]);
 		}
-
-		$rdata .= $this->serializeRecurrenceExceptions($this->recur["changed_occurrences"]);
-
 		// Set props
 		$propsToSet[$this->proptags["recurring_data"]] = $rdata;
 		$propsToSet[$this->proptags["recurring"]] = true;
@@ -685,7 +695,7 @@ abstract class BaseRecurrence {
 		}
 	}
 
-	private function getRecurrenceProperties(): array {
+	private function getAppointmentRecurrenceProperties(): array {
 		// UTC date
 		$utcstart = $this->getClipProp("start");
 		$utcend = $this->getClipProp("end");
@@ -694,13 +704,15 @@ abstract class BaseRecurrence {
 		$utcfirstoccstartdatetime = (isset($this->recur["startocc"])) ? $utcstart + (((int) $this->recur["startocc"]) * 60) : $utcstart;
 		$utcfirstoccenddatetime = (isset($this->recur["endocc"])) ? $utcstart + (((int) $this->recur["endocc"]) * 60) : $utcstart;
 
-		$propsToSet = [];
-		// update reminder time
-		$propsToSet[$this->proptags["reminder_time"]] = $utcfirstoccstartdatetime;
-
-		// update first occurrence date
-		$propsToSet[$this->proptags["startdate"]] = $propsToSet[$this->proptags["commonstart"]] = $utcfirstoccstartdatetime;
-		$propsToSet[$this->proptags["duedate"]] = $propsToSet[$this->proptags["commonend"]] = $utcfirstoccenddatetime;
+		$propsToSet = [
+			// update reminder time
+			$this->proptags["reminder_time"] => $utcfirstoccstartdatetime,
+			// update first occurrence date
+			$this->proptags["startdate"] => $utcfirstoccstartdatetime,
+			$this->proptags["commonstart"] => $utcfirstoccstartdatetime,
+			$this->proptags["duedate"] => $utcfirstoccenddatetime,
+			$this->proptags["commonend"] => $utcfirstoccenddatetime,
+		];
 
 		// Set Outlook properties, if it is an appointment
 		if (isset($this->messageprops[$this->proptags["message_class"]]) && $this->messageprops[$this->proptags["message_class"]] == "IPM.Appointment") {
@@ -715,13 +727,18 @@ abstract class BaseRecurrence {
 			// set named prop 'side_effects' to 369, needed for Outlook to ask for single or total recurrence when deleting
 			$propsToSet[$this->proptags["side_effects"]] = 369;
 		}
-		else {
-			$propsToSet[$this->proptags["side_effects"]] = 3441;
-		}
 
 		$this->setRecurrenceReminder($propsToSet);
 
 		return $propsToSet;
+	}
+
+	private function getTaskRecurrenceProperties(): array {
+		// TODO reminders?
+		return [
+			$this->proptags["side_effects"] => 3441,
+			$this->proptags["icon_index"] => 0x501, // 1281
+		];
 	}
 
 	private function setRecurrenceReminder(array &$propsToSet): void {
@@ -772,7 +789,7 @@ abstract class BaseRecurrence {
 				$rdata = pack("V", $this->unixDataToRecurData((int) $this->recur["end"]));
 				break;
 
-				// After a number of times
+			// After a number of times
 			case IDC_RCEV_PAT_ERB_AFTERNOCCUR:
 				// @todo: calculate enddate with intval($this->recur["startocc"]) + intval($this->recur["duration"]) > 24 hour
 				$occenddate = (int) $this->recur["start"];
@@ -792,7 +809,7 @@ abstract class BaseRecurrence {
 				$rdata = pack("V", $this->unixDataToRecurData((int) $this->recur["end"]));
 				break;
 
-				// Never ends
+			// Never ends
 			case IDC_RCEV_PAT_ERB_NOEND:
 			default:
 				$this->recur["end"] = 0x7FFFFFFF; // max date -> 2038
@@ -838,6 +855,11 @@ abstract class BaseRecurrence {
 	}
 
 	private function getWeeklyEndDate(int $occenddate, mixed $forwardcount, mixed $restocc): float|int {
+		if (!empty($this->recur["regen"])) {
+			// a regenerating series has no week days, its occurrences are everyn weeks apart
+			return $occenddate + ((int) $this->recur["everyn"]) * 7 * 24 * 60 * 60 * max(0, ((int) $this->recur["numoccur"]) - 1);
+		}
+
 		$weekstart = $this->firstDayOfWeek;
 		// Needed values
 		// $forwardcount - number of weeks we can skip forward
@@ -955,10 +977,10 @@ abstract class BaseRecurrence {
 		switch ($term) {
 			// After the given enddate
 			case IDC_RCEV_PAT_ERB_END:
-				$rdata .= pack("V", 10);
+				$rdata .= pack("V", 10); // TODO calculate the real number
 				break;
 
-				// After a number of times
+			// After a number of times
 			case IDC_RCEV_PAT_ERB_AFTERNOCCUR:
 				if (!isset($this->recur["numoccur"])) {
 					return null;
@@ -967,7 +989,7 @@ abstract class BaseRecurrence {
 				$rdata .= pack("V", (int) $this->recur["numoccur"]);
 				break;
 
-				// Never ends
+			// Never ends
 			case IDC_RCEV_PAT_ERB_NOEND:
 				$rdata .= pack("V", 0);
 				break;
@@ -1066,7 +1088,8 @@ abstract class BaseRecurrence {
 		$firstocc -= (((int) gmdate("w", (int) $this->recur["start"])) - 1) * 24 * 60;
 
 		if ($this->recur["regen"]) {
-			return pack("VVV", $firstocc, (int) $this->recur["everyn"], 1);
+			// the period is saved as minutes for regenerating recurrences
+			return pack("VVV", $firstocc, (int) $this->recur["everyn"] * 10080, 1);
 		}
 
 		return pack("VVVV", $firstocc, (int) $this->recur["everyn"], 0, (int) $this->recur["weekdays"]);
@@ -1146,7 +1169,9 @@ abstract class BaseRecurrence {
 				if (!isset($this->recur["monthday"])) {
 					return null;
 				}
-				$this->setMonthlyStart($rtype, $everyn, $selmonth);
+				if ($this->recur["regen"] == 0) {
+					$this->setMonthlyStart($rtype, $everyn, $selmonth);
+				}
 
 				$firstocc = $this->getMonthlyFirstOccurrence($rtype, $everyn);
 				$rdata .= pack("VVVV", $firstocc, $everyn, $this->recur["regen"], (int) $this->recur["monthday"]);
@@ -2127,5 +2152,23 @@ abstract class BaseRecurrence {
 		}
 
 		throw new MAPIException("ClipProp type must be either \"start\" or \"end\"");
+	}
+
+	/**
+	 * Calculate missing values for the regenerating tasks.
+	 *
+	 * @param array $recur values of the recurrence
+	 */
+	public function calcRegenValues(array &$recur): void {
+		if ($recur["regen"] == 0) {
+			return;
+		}
+
+		// When a weekly regenarating task recurrence doesn't have a week day set,
+		// it will appear on the current day when opening a recurrence dialog.
+		// Calculate it from the start day.
+		if ($recur["type"] == 0xB && $recur["subtype"] == 0 && $recur["weekdays"] == 0) {
+			$recur["weekdays"] = 1 << (int) gmdate('w', ($recur["start"]));
+		}
 	}
 }
