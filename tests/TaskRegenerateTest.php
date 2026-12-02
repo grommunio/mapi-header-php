@@ -169,7 +169,7 @@ class TaskRegenerateTest extends TestCase {
 			array_merge(
 				['mapi_getprops'],
 				self::expectedCalls(['bornWith' => 0, 'attachments' => '1', 'body' => 'plain']),
-				['mapi_setprops', 'mapi_setprops']
+				['mapi_setprops', 'mapi_setprops', 'mapi_getprops', 'mapi_setprops']
 			),
 			array_column($series['calls'], 0)
 		);
@@ -181,6 +181,9 @@ class TaskRegenerateTest extends TestCase {
 		$this->assertSame($new[PR_ENTRYID], $series['result'][PR_ENTRYID]);
 		$this->assertCount(1, $series['new']['recipients']);
 		$this->assertCount(1, $series['new']['attachments']);
+		// the completed occurrence is an ordinary task
+		$this->assertFalse($new[$tags['recurring']]);
+		$this->assertArrayNotHasKey($tags['recurring_data'], $new);
 
 		// the task completed on April 14 is due a week later, two days of work before it
 		$task = $series['task']['props'];
@@ -202,5 +205,30 @@ class TaskRegenerateTest extends TestCase {
 		$this->assertFalse($recur['complete']);
 		$this->assertSame(0, $recur['percent_complete']);
 		$this->assertTrue($recur['reminder']);
+	}
+
+	public function testDeletingAnOccurrenceCreatesTheNextStandaloneTask(): void {
+		$tags = self::$results['tags'];
+		$deleted = self::$results['deleted'];
+		$task = $deleted['task']['props'];
+		$new = $deleted['new']['props'];
+
+		// The weekly recurrence advances from April 15 to April 22 by due date
+		// only; neither task retains a start date.
+		$nextDue = gmmktime(0, 0, 0, 4, 22, 2026);
+		$this->assertArrayNotHasKey($tags['startdate'], $task);
+		$this->assertArrayNotHasKey($tags['commonstart'], $task);
+		$this->assertSame($nextDue, $task[$tags['duedate']]);
+		$this->assertTrue($task[$tags['recurring']]);
+		$this->assertFalse($task[$tags['dead_occurrence']]);
+
+		$this->assertArrayNotHasKey($tags['startdate'], $new);
+		$this->assertArrayNotHasKey($tags['commonstart'], $new);
+		$this->assertSame($nextDue, $new[$tags['duedate']]);
+		$this->assertFalse($new[$tags['recurring']]);
+		$this->assertFalse($new[$tags['meetingrecurring']]);
+		$this->assertTrue($new[$tags['dead_occurrence']]);
+		$this->assertSame($new[PR_ENTRYID], $deleted['result'][PR_ENTRYID]);
+		$this->assertTrue($deleted['action']['deleteOccurrence']);
 	}
 }

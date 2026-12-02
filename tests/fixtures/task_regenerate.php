@@ -86,6 +86,15 @@ function mapi_setprops($object, array $props): bool {
 	return true;
 }
 
+function mapi_deleteprops($object, array $tags): bool {
+	record(__FUNCTION__, func_get_args());
+	foreach ($tags as $tag) {
+		unset($GLOBALS['objects'][$object]['props'][$tag]);
+	}
+
+	return true;
+}
+
 function mapi_savechanges($object): bool {
 	record(__FUNCTION__, func_get_args());
 	if ($GLOBALS['objects'][$object]['kind'] === 'message') {
@@ -321,6 +330,9 @@ function recurringTask(array $case, array $bodies): array {
 		$tags['recurring'] => true,
 		$tags['owner'] => 'Owner',
 	];
+	if (!empty($case['withoutStart'])) {
+		unset($props[$tags['startdate']], $props[$tags['commonstart']]);
+	}
 	if ($bodies[$case['body']] !== null) {
 		$props[PR_BODY] = $bodies[$case['body']];
 	}
@@ -367,7 +379,7 @@ function objectState(int $object): array {
 	$state = $GLOBALS['objects'][$object];
 
 	return [
-		'props' => $state['props'],
+		'props' => printable($state['props']),
 		'recipients' => $state['recipients'],
 		'attachments' => $state['attachments'] === false ? false :
 			array_map(static fn ($attach) => $GLOBALS['objects'][$attach]['props'], $state['attachments']),
@@ -450,4 +462,25 @@ $series = [
 	'recur' => $recur,
 ];
 
-echo json_encode(['tags' => $recurrence->proptags, 'cases' => $results, 'series' => $series], JSON_THROW_ON_ERROR);
+// deleting an occurrence of a weekly task advances the series and creates a
+// standalone task for the next occurrence
+[$task, $recurrence] = recurringTask([
+	'body' => 'plain', 'recipients' => 1, 'bornWith' => 0, 'attachments' => '1', 'withoutStart' => true,
+], $bodies);
+$recurrence->recur = [
+	'type' => 11, 'subtype' => 1, 'everyn' => 1, 'regen' => 0, 'weekdays' => 8, 'term' => 0x23,
+	'start' => gmmktime(0, 0, 0, 4, 15, 2026), 'end' => 0x7FFFFFFF,
+	'startocc' => 0, 'endocc' => 0, 'changed_occurrences' => [], 'deleted_occurrences' => [],
+];
+$result = $recurrence->deleteOccurrence([]);
+$deleted = [
+	'calls' => $GLOBALS['calls'],
+	'result' => $result,
+	'new' => objectState(newMessage($task)),
+	'task' => objectState($task),
+	'action' => $recurrence->getAction(),
+];
+
+echo json_encode([
+	'tags' => $recurrence->proptags, 'cases' => $results, 'series' => $series, 'deleted' => $deleted,
+], JSON_THROW_ON_ERROR);

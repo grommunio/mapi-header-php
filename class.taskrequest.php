@@ -402,7 +402,7 @@ class TaskRequest {
 
 	private function getTaskStateProps(bool $isReceivedItem): array {
 		$taskHistory = 0;
-		$taskState = 0;
+		$taskState = tdsOWNNEW;
 		$taskAcceptanceState = 0;
 		$taskOwner = 0;
 		$props = mapi_getprops($this->message, [PR_MESSAGE_CLASS]);

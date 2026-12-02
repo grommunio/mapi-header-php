@@ -3,7 +3,7 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-only
  * SPDX-FileCopyrightText: Copyright 2005-2016 Zarafa Deutschland GmbH
- * SPDX-FileCopyrightText: Copyright 2020-2022 grommunio GmbH
+ * SPDX-FileCopyrightText: Copyright 2020-2026 grommunio GmbH
  */
 
 class TaskRecurrence extends BaseRecurrence {
@@ -36,29 +36,28 @@ class TaskRecurrence extends BaseRecurrence {
 		$properties["duedate"] = "PT_SYSTIME:PSETID_Task:" . PidLidTaskDueDate;
 		$properties["reset_reminder"] = "PT_BOOLEAN:PSETID_Task:0x8107";
 		$properties["dead_occurrence"] = "PT_BOOLEAN:PSETID_Task:0x8109";
+		$properties["task_version"] = "PT_LONG:PSETID_Task:0x8112"; // updatecount
 		$properties["date_completed"] = "PT_SYSTIME:PSETID_Task:" . PidLidTaskDateCompleted;
-		$properties["recurring_data"] = "PT_BINARY:PSETID_Task:0x8116";
-		$properties["actualwork"] = "PT_LONG:PSETID_Task:0x8110";
-		$properties["totalwork"] = "PT_LONG:PSETID_Task:0x8111";
+		$properties["actualwork"] = "PT_LONG:PSETID_Task:" . PidLidTaskActualEffort;
+		$properties["totalwork"] = "PT_LONG:PSETID_Task:" . PidLidTaskEstimatedEffort;
+		$properties["recurring_data"] = "PT_BINARY:PSETID_Task:" . PidLidTaskRecurrence;
 		$properties["complete"] = "PT_BOOLEAN:PSETID_Task:" . PidLidTaskComplete;
 		$properties["task_f_creator"] = "PT_BOOLEAN:PSETID_Task:0x811e";
-		$properties["owner"] = "PT_STRING8:PSETID_Task:0x811f";
-		$properties["recurring"] = "PT_BOOLEAN:PSETID_Task:0x8126";
-
+		$properties["owner"] = "PT_STRING8:PSETID_Task:" . PidLidTaskOwner;
+		$properties["recurring"] = "PT_BOOLEAN:PSETID_Task:" . PidLidTaskFRecurring;
 		$properties["reminder_minutes"] = "PT_LONG:PSETID_Common:" . PidLidReminderDelta;
 		$properties["reminder_time"] = "PT_SYSTIME:PSETID_Common:" . PidLidReminderTime;
 		$properties["reminder"] = "PT_BOOLEAN:PSETID_Common:" . PidLidReminderSet;
-
 		$properties["private"] = "PT_BOOLEAN:PSETID_Common:" . PidLidPrivate;
 		$properties["contacts"] = "PT_MV_STRING8:PSETID_Common:0x853a";
 		$properties["contacts_string"] = "PT_STRING8:PSETID_Common:0x8586";
 		$properties["categories"] = "PT_MV_STRING8:PS_PUBLIC_STRINGS:Keywords";
-
-		$properties["commonstart"] = "PT_SYSTIME:PSETID_Common:0x8516";
-		$properties["commonend"] = "PT_SYSTIME:PSETID_Common:0x8517";
-		$properties["commonassign"] = "PT_LONG:PSETID_Common:0x8518";
+		$properties["side_effects"] = "PT_LONG:PSETID_Common:" . PidLidSideEffects;
+		$properties["commonstart"] = "PT_SYSTIME:PSETID_Common:" . PidLidCommonStart;
+		$properties["commonend"] = "PT_SYSTIME:PSETID_Common:" . PidLidCommonEnd;
+		$properties["commonassign"] = "PT_LONG:PSETID_Common:" . PidLidTaskMode;
 		$properties["flagdueby"] = "PT_SYSTIME:PSETID_Common:" . PidLidReminderSignalTime;
-		$properties["side_effects"] = "PT_LONG:PSETID_Common:0x8510";
+		$properties["meetingrecurring"] = "PT_BOOLEAN:PSETID_Meeting:" . PidLidIsRecurring;
 
 		$this->proptags = getPropIdsFromStrings($store, $properties);
 
@@ -82,7 +81,7 @@ class TaskRecurrence extends BaseRecurrence {
 		$this->recur['endocc'] ??= 0;
 
 		// Save recurrence because we need proper startrecurrdate and endrecurrdate
-		$this->saveRecurrence();
+		$this->saveRecurrence(true);
 
 		// Update $this->recur with proper startrecurrdate and endrecurrdate updated after saving recurrence
 		$msgProps = mapi_getprops($this->message, [$this->proptags['recurring_data']]);
@@ -114,13 +113,12 @@ class TaskRecurrence extends BaseRecurrence {
 		}
 		$items = $this->getNextOccurrence();
 
-		$props = [];
-		$props[$this->proptags['startdate']] = $items[$this->proptags['startdate']];
-		$props[$this->proptags['commonstart']] = $items[$this->proptags['startdate']];
-
-		$props[$this->proptags['duedate']] = $items[$this->proptags['duedate']];
-		$props[$this->proptags['commonend']] = $items[$this->proptags['duedate']];
-
+		$props = [
+			$this->proptags['startdate'] => $items[$this->proptags['startdate']],
+			$this->proptags['commonstart'] => $items[$this->proptags['startdate']],
+			$this->proptags['duedate'] => $items[$this->proptags['duedate']],
+			$this->proptags['commonend'] => $items[$this->proptags['duedate']],
+		];
 		mapi_setprops($this->message, $props);
 	}
 
@@ -133,12 +131,8 @@ class TaskRecurrence extends BaseRecurrence {
 	 */
 	public function moveToNextOccurrence(): array|bool {
 		$result = false;
-		/*
-		 * Every recurring task should have a 'duedate'. If a recurring task is created with no start/end date
-		 * then we create first two occurrence separately and for first occurrence recurrence has ended.
-		 */
-		if ((empty($this->action['startdate']) && empty($this->action['duedate'])) ||
-			($this->action['complete'] == 1) || (isset($this->action['deleteOccurrence']) && $this->action['deleteOccurrence'])) {
+		if (($this->action['complete'] ?? 0) == 1 ||
+		    (isset($this->action['deleteOccurrence']) && $this->action['deleteOccurrence'])) {
 			$nextOccurrence = $this->getNextOccurrence();
 			$result = mapi_getprops($this->message, [PR_ENTRYID, PR_PARENT_ENTRYID, PR_STORE_ENTRYID]);
 
@@ -156,17 +150,30 @@ class TaskRecurrence extends BaseRecurrence {
 				$this->action['duedate'] = $props[$this->proptags['duedate']] = $nextOccurrence[$this->proptags['duedate']];
 				$this->action['commonend'] = $props[$this->proptags['commonend']] = $nextOccurrence[$this->proptags['duedate']];
 
-				$this->action['startdate'] = $props[$this->proptags['startdate']] = $nextOccurrence[$this->proptags['startdate']];
-				$this->action['commonstart'] = $props[$this->proptags['commonstart']] = $nextOccurrence[$this->proptags['startdate']];
+				// a task without a start date keeps having none
+				if (isset($this->messageprops[$this->proptags['startdate']])) {
+					$this->action['startdate'] = $props[$this->proptags['startdate']] = $nextOccurrence[$this->proptags['startdate']];
+					$this->action['commonstart'] = $props[$this->proptags['commonstart']] = $nextOccurrence[$this->proptags['startdate']];
+				}
 
 				// If current task as been mark as 'Complete' then next occurrence should be incomplete.
 				if (isset($this->action['complete']) && $this->action['complete'] == 1) {
 					$this->action['status'] = $props[$this->proptags["status"]] = olTaskNotStarted;
 					$this->action['complete'] = $props[$this->proptags["complete"]] = false;
 					$this->action['percent_complete'] = $props[$this->proptags["percent_complete"]] = 0;
+					// Fix recur object
+					$this->recur['startocc'] = 0;
+					$this->recur['endocc'] = 0;
+					if (!empty($this->recur['regen']) && $this->recur['term'] == 0x22) {
+						--$this->recur['numoccur'];
+					}
+					$this->saveRecurrence(true);
+					$msgProps = mapi_getprops($this->message, [$this->proptags['task_version']]);
+					$props[$this->proptags['task_version']] = ($msgProps[$this->proptags['task_version']] ?? 0) + 1;
 				}
 
 				$props[$this->proptags["dead_occurrence"]] = false;
+				$props[PR_FLAG_STATUS] = 0;
 			}
 			else {
 				if (isset($this->action['deleteOccurrence']) && $this->action['deleteOccurrence']) {
@@ -226,19 +233,30 @@ class TaskRecurrence extends BaseRecurrence {
 	 * @return array|false the start and due date of the next occurrence, false if the recurrence ended
 	 */
 	private function getRegeneratedOccurrence(int $completed): array|false {
-		// the completion is an instant, the dates of a task are local days stored as UTC midnight
-		$completedDay = gmmktime(0, 0, 0, (int) date('n', $completed), (int) date('j', $completed), (int) date('Y', $completed));
+		// the completion is an instant, the dates of a task are local days stored
+		// as UTC midnight; only the client knows the local day of the user
+		$completedDay = intdiv((int) ($this->action['completed_day'] ?? $completed), 86400) * 86400;
 		$everyn = max(1, (int) ($this->recur['everyn'] ?? 1));
 		$due = match ((int) $this->recur['type']) {
 			// the interval of a daily recurrence is in minutes
 			10 => $completedDay + max(1, intdiv($everyn, 1440)) * 86400,
-			11 => $completedDay + $everyn * 7 * 86400,
+			11 => $completedDay + $everyn * 604800, // week in seconds
 			12 => self::addMonths($completedDay, $everyn),
 			// the interval of a yearly recurrence is in years
 			13 => self::addMonths($completedDay, $everyn * 12),
 			default => false,
 		};
-		if ($due === false || ($this->recur['term'] != 0x23 && $due > $this->dayStartOf((int) $this->recur['end']))) {
+		if ($due === false) {
+			return false;
+		}
+		// a series ending after a number of occurrences counts down the
+		// remaining ones, the end date computed from its start does not apply
+		if ($this->recur['term'] == 0x22) {
+			if ((int) ($this->recur['numoccur'] ?? 0) <= 1) {
+				return false;
+			}
+		}
+		elseif ($this->recur['term'] != 0x23 && $due > $this->dayStartOf((int) $this->recur['end'])) {
 			return false;
 		}
 
@@ -314,6 +332,10 @@ class TaskRecurrence extends BaseRecurrence {
 	private function getOccurrenceProps(): array {
 		// Get all properties
 		$taskItemProps = mapi_getprops($this->message);
+		// the copy of an occurrence is an ordinary task, not another recurrence master
+		$taskItemProps[$this->proptags['recurring']] = false;
+		$taskItemProps[$this->proptags['meetingrecurring']] = false;
+		unset($taskItemProps[$this->proptags['recurring_data']]);
 
 		if (isset($this->action["subject"])) {
 			$taskItemProps[$this->proptags["subject"]] = $this->action["subject"];
@@ -439,7 +461,7 @@ class TaskRecurrence extends BaseRecurrence {
 		if (!empty($nextOccurrence)) {
 			// Check if reminder is reset. Default is 'false'
 			$reset_reminder = $this->messageprops[$this->proptags['reset_reminder']] ?? false;
-			$reminder = $this->messageprops[$this->proptags['reminder']];
+			$reminder = $this->messageprops[$this->proptags['reminder']] ?? false;
 
 			// Either reminder was already set OR reminder was set but was dismissed bty user
 			if ($reminder || $reset_reminder) {
@@ -468,13 +490,19 @@ class TaskRecurrence extends BaseRecurrence {
 	}
 
 	/**
-	 * Function which recurring task to next occurrence.
-	 * It simply doesn't regenerate task.
+	 * Deletes the current occurrence, advances the recurring task and creates
+	 * its next occurrence as a standalone task.
 	 */
 	public function deleteOccurrence(array $action): array|bool {
 		$this->tz = false;
 		$this->action = $action;
+		$this->action['deleteOccurrence'] = true;
 		$result = $this->moveToNextOccurrence();
+		if ($result) {
+			// The recurring task now represents the next occurrence. Keep a
+			// standalone copy of that occurrence in the task folder as well.
+			$result = $this->regenerateTask(false);
+		}
 
 		mapi_savechanges($this->message);
 
