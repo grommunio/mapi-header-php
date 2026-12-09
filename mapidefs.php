@@ -261,6 +261,11 @@ define('ATTACH_BY_REF_ONLY', 0x00000004);
 define('ATTACH_EMBEDDED_MSG', 0x00000005);
 define('ATTACH_OLE', 0x00000006);
 
+/* PidTagAttachFlags/PR_ATTACH_FLAGS values */
+define('attInvisibleInHtml', 1); // gromox: ATT_INVISIBLE_IN_HTML
+define('attInvisibleInRtf', 2); // gromox: ATT_INVISIBLE_IN_RTF
+define('attRenderedInBody', 4); // gromox: ATT_MHTML_REF
+
 /* OpenProperty  - ulFlags */
 define('MAPI_MODIFY', 0x00000001);
 define('MAPI_CREATE', 0x00000002);
