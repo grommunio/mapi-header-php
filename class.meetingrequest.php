@@ -1990,6 +1990,9 @@ class Meetingrequest {
 		$meetingTimeInfo = $this->getMeetingTimeInfo();
 		if ($meetingTimeInfo) {
 			$props[$this->mti_html ? PR_HTML : PR_BODY] = $meetingTimeInfo;
+			if ($this->mti_html) {
+				$props[PR_INTERNET_CPID] = 65001;
+			}
 		}
 		mapi_setprops($new, array_filter($props, static fn ($value) => $value !== null));
 
@@ -2748,6 +2751,7 @@ class Meetingrequest {
 		if ($meetingTimeInfo) {
 			if ($this->mti_html) {
 				$props[PR_HTML] = $meetingTimeInfo;
+				$props[PR_INTERNET_CPID] = 65001;
 			} else {
 				$props[PR_BODY] = $meetingTimeInfo;
 			}
@@ -3773,6 +3777,7 @@ class Meetingrequest {
 			if ($this->mti_html) {
 				unset($newmessageprops[PR_BODY], $newmessageprops[PR_RTF_COMPRESSED]);
 				$newmessageprops[PR_HTML] = $meetingTimeInfo;
+				$newmessageprops[PR_INTERNET_CPID] = 65001;
 			}
 			else {
 				unset($newmessageprops[PR_HTML], $newmessageprops[PR_RTF_COMPRESSED]);
@@ -4557,7 +4562,7 @@ class Meetingrequest {
 	 * Function sets extra info about meeting timing along with message body
 	 * which will be included in body while sending meeting request/response.
 	 *
-	 * @param string $meetingTimeInfo info about meeting timing along with message body
+	 * @param string $meetingTimeInfo info about meeting timing along with message body, in UTF-8
 	 */
 	public function setMeetingTimeInfo(false|string $meetingTimeInfo, bool $html = false): void {
 		$this->meetingTimeInfo = $meetingTimeInfo;
