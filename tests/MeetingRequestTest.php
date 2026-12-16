@@ -150,6 +150,9 @@ class MeetingRequestTest extends TestCase {
 	}
 
 	public function testExceptionOwnerApptIdOptional(): void {
+		if (extension_loaded('mapi')) {
+			$this->markTestSkipped('Requires the MAPI stub');
+		}
 		$this->mr->proptags = ['basedate' => 1, 'recurring' => 2, 'meetingrecurring' => 3, 'recurrence_data' => 4, 'is_exception' => 5, 'goid' => 6, 'goid2' => 7];
 		$goid = hex2bin('040000008200E00074C5B7101A82E00800000000' . str_repeat('00', 16) . '10000000' . bin2hex('abcdefghijklmnop'));
 		$day = gmmktime(0, 0, 0, 3, 10, 2026);
