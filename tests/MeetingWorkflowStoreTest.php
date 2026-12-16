@@ -390,6 +390,22 @@ class MeetingWorkflowStoreTest extends TestCase {
 		}
 	}
 
+	public function testUpdateCounterAboveEverySequence(): void {
+		// a sequence raised by another client, or the last one sent
+		foreach ([[19, 2, 20], [2, 5, 6], [4, null, 5]] as [$sequence, $last, $next]) {
+			$request = $this->newRequest();
+			$tags = $request->proptags;
+			$props = [PR_MESSAGE_CLASS => 'IPM.Appointment', $tags['updatecounter'] => $sequence];
+			if ($last !== null) {
+				$props[$tags['last_updatecounter']] = $last;
+			}
+			mapi_setprops($request->message, $props);
+			$request->updateMeetingRequest();
+			$props = mapi_getprops($request->message, [$tags['last_updatecounter']]);
+			$this->assertSame($next, $props[$tags['last_updatecounter']]);
+		}
+	}
+
 	public function testBookResourcesWritesTheResourceCalendar(): void {
 		// Opening the resource store takes a session.
 		$request = new Meetingrequest($this->store, $this->newRequest()->message, $this->session);
