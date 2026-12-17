@@ -56,7 +56,7 @@ class RecurrenceParserTest extends TestCase {
 				['everyn' => 1440, 'regen' => 0]],
 			'weekly' => [11, 1, pack('V4', 0, 2, 0, 0x0A),
 				['everyn' => 2, 'regen' => 0, 'weekdays' => 0x0A]],
-			'weekly regenerating' => [11, 1, pack('V3', 0, 2, 1),
+			'weekly regenerating' => [11, 1, pack('V3', 0, 2 * 10080, 1),
 				['everyn' => 2, 'regen' => 1, 'weekdays' => 0]],
 			'monthly' => [12, 2, pack('V4', 0, 3, 0, 31),
 				['everyn' => 3, 'regen' => 0, 'monthday' => 31]],

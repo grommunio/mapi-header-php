@@ -79,17 +79,11 @@ class TaskRecurrenceRegenerationTest extends TestCase {
 	}
 
 	public function testTheCompletionCountsOnTheDayOfTheUser(): void {
-		$timezone = date_default_timezone_get();
-		date_default_timezone_set('America/New_York');
-
-		try {
-			// completed on April 15 at 21:00 in New York, which is April 16 in UTC
-			$r = $this->makeTaskRecurrence(10, 1440, gmmktime(1, 0, 0, 4, 16, 2026));
-			$next = $r->getNextOccurrence();
-		}
-		finally {
-			date_default_timezone_set($timezone);
-		}
+		// completed on April 15 at 21:00 in New York, which is April 16 in UTC;
+		// the client sends the day of the user
+		$r = $this->makeTaskRecurrence(10, 1440, gmmktime(1, 0, 0, 4, 16, 2026));
+		$r->setAction(['date_completed' => gmmktime(1, 0, 0, 4, 16, 2026), 'completed_day' => gmmktime(0, 0, 0, 4, 15, 2026), 'complete' => 1]);
+		$next = $r->getNextOccurrence();
 
 		$this->assertSame('2026-04-16', gmdate('Y-m-d', $next[$r->proptags['duedate']]));
 	}
