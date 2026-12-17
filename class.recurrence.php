@@ -821,7 +821,7 @@ class Recurrence extends BaseRecurrence {
 
 		// # TRANSLATORS: See http://docs.sencha.com/extjs/3.4.0/#!/api/Date for the meaning of these formatting instructions
 		$start = $this->getI18nTime('d/m/Y', $firstoccstartdate);
-		$end = $this->getI18nTime('d/m/Y', $this->getClipProp("end"));
+		$end = $this->getI18nTime('d/m/Y', (int) $this->recur['end']);
 		$startocc = $this->getI18nTime('G:i', $firstoccstartdate);
 		$endocc = $this->getI18nTime('G:i', $firstoccenddate);
 
