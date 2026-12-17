@@ -1881,13 +1881,18 @@ class Meetingrequest {
 	 * call to this function.
 	 */
 	public function updateMeetingRequest(false|int $basedate = false): void {
-		$messageprops = mapi_getprops($this->message, [$this->proptags['last_updatecounter'], $this->proptags['goid']]);
+		$messageprops = mapi_getprops($this->message, [$this->proptags['last_updatecounter'], $this->proptags['updatecounter'], $this->proptags['goid']]);
 
 		if (!isset($messageprops[$this->proptags['goid']])) {
 			$this->setMeetingRequest($basedate);
 		}
 		else {
-			$counter = ($messageprops[$this->proptags['last_updatecounter']] ?? 0) + 1;
+			// Other clients raise only the sequence, attendees having it
+			// would take a request with a lower one for outdated
+			$counter = max(
+				$messageprops[$this->proptags['last_updatecounter']] ?? 0,
+				$messageprops[$this->proptags['updatecounter']] ?? 0
+			) + 1;
 
 			// increment value of last_updatecounter, last_updatecounter will be common for recurring series
 			// so even if you sending an exception only you need to update the last_updatecounter in the recurring series message
