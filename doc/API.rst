@@ -396,7 +396,8 @@ Task Recurrence
     <?php
     $taskRecurrence = new TaskRecurrence($store, $task);
 
-    // Set daily regenerating task (1 day after completion)
+    // Set daily regenerating task (1 day after completion); a weekly one
+    // ('type' => 11) takes its interval in weeks
     $pattern = [
         'type' => 10,       // Daily
         'everyn' => 1440,   // 1 day in minutes
@@ -406,9 +407,26 @@ Task Recurrence
     ];
 
     $taskRecurrence->setRecurrence($pattern);
+    mapi_savechanges($task);
 
-    // Mark task complete and move to next occurrence
-    $taskRecurrence->moveToNextOccurrence();
+    // TaskRecurrence reads the task once, so take a new one for every action.
+    // Mark the current occurrence complete: it is kept as a completed task
+    // and the recurring task moves on to its next occurrence
+    $taskRecurrence = new TaskRecurrence($store, $task);
+    $action = [
+        'complete' => 1,
+        'date_completed' => time(),
+        // Local day of the completion as UTC midnight; a regenerating task
+        // counts its next due date from it, else from the UTC day
+        'completed_day' => gmmktime(0, 0, 0, $month, $day, $year),
+    ];
+    $taskRecurrence->markOccurrenceComplete($action);
+    mapi_savechanges($task);
+
+    // Or delete the current occurrence instead: the task moves on to its
+    // next one, which is also created as a task of its own
+    $taskRecurrence = new TaskRecurrence($store, $task);
+    $taskRecurrence->deleteOccurrence([]);
 
 Exception Handling
 ------------------
@@ -585,6 +603,37 @@ Codepages
     <?php
     $charset = getCodepageCharset($props[PR_INTERNET_CPID]);
     $utf8 = iconv($charset, 'utf-8', $html);
+
+Forward Notification Recipients
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``PidLidForwardNotificationRecipients`` of a meeting forward notification
+lists the attendees the meeting was forwarded to, in the layout Exchange
+writes.
+
+.. code-block:: php
+
+    <?php
+    $proptags = getPropIdsFromStrings($store, [
+        'forward_notification_recipients' => 'PT_BINARY:PSETID_Appointment:0x8261',
+    ]);
+
+    // SMTP addresses, display names and recipient types by the same index,
+    // the type is MAPI_TO if missing
+    mapi_setprops($message, [
+        $proptags['forward_notification_recipients'] => packForwardNotificationRecipients(
+            ['john@example.com', 'jane@example.com'],
+            ['John Doe', 'Jane Doe'],
+            [MAPI_TO, MAPI_BCC]
+        ),
+    ]);
+
+    // Rows of [address type, address, display name, recipient type]
+    $props = mapi_getprops($message, [$proptags['forward_notification_recipients']]);
+    $blob = $props[$proptags['forward_notification_recipients']] ?? '';
+    foreach (unpackForwardNotificationRecipients($blob) as [$addrtype, $address, $name, $type]) {
+        echo "$name <$address>\n";
+    }
 
 GUID Operations
 ~~~~~~~~~~~~~~~

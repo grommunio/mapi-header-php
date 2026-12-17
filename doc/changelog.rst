@@ -1,3 +1,125 @@
+2.5 (2026-12-17)
+================
+
+Fixes:
+
+* Keycloak: A token whose expiry is not a finite number is now treated as
+  expired, introspection must report "active" as true, and a refresh
+  answered with HTTP 200 but with an error or without an access token is no
+  longer taken as a valid grant. A token whose header is not a JSON object
+  no longer raises a TypeError.
+* Accepting a meeting request now sends the response only once the meeting
+  is stored in the calendar. When storing fails, the organizer no longer
+  receives an acceptance of a meeting the attendee does not have, and no
+  unsent response is left behind in the outbox.
+* writeMapiPropStream() now returns false when the stream cannot be resized
+  or not all data was written, instead of committing the truncated data and
+  reporting success.
+* Removing an exception whose start falls on another day in UTC than in its
+  time zone (e.g. just after midnight in Europe, in the evening in America,
+  in the morning in New Zealand) no longer deletes the exception of the
+  adjacent day instead of its own.
+* Resources whose calendar the organizer cannot read and create items in
+  (e.g. one that only shares free/busy information), or whose store cannot
+  be opened, are no longer booked directly: they get the meeting request by
+  mail and answer it themselves. Saving such a meeting used to fail with
+  "Could not save message" in grommunio-web or was refused for lack of
+  permission.
+* Meeting responses now keep the all-day flag of the request. Replies to
+  all-day meetings were exported as timed iCalendar events, and when the
+  request carried no time zone, the organizer's copy of an acceptance could
+  lose an occurrence of the series.
+* Times around a DST change are now converted correctly: an occurrence late
+  in the evening before the change stays on its own day, a local time
+  skipped at the start of DST (e.g. 00:30 in America/Havana) is moved
+  forward like Outlook does instead of back to the previous day, and DST
+  rules that switch at 23:59:59.999 (America/Santiago) are taken into
+  account.
+* The recurrence pattern text of a series that ends on a date now names its
+  end date instead of the day of the first occurrence.
+* Completing an occurrence of a recurring task now leaves an ordinary
+  completed task instead of a second recurring one, the next occurrence no
+  longer keeps the flag status of the completed one, and a task without a
+  start date keeps having none. Saving a recurring task that has neither
+  start nor due date no longer moves it on to its next occurrence.
+  Completing or deleting an occurrence of a task without PidLidReminderSet
+  no longer emits an "Undefined array key" warning.
+* Saving the recurrence of a task no longer sets its reminder time, start
+  and due date to the start of the series; it is saved without the parts
+  that only appointments have and with the recurring task icon.
+* Deleting an occurrence of a recurring task now moves the task on to its
+  next occurrence and also creates that occurrence as a task of its own.
+  deleteOccurrence() no longer needs the caller to flag the action as an
+  occurrence deletion; grommunio-web 5.3 relies on this when only one
+  occurrence is deleted.
+* Regenerating tasks count the next due date from the local day of
+  completion that the client sends (grommunio-web 5.3 does) instead of the
+  day in the server's time zone; without it, the UTC day is used.
+* Regenerating tasks that end after a number of occurrences now end after
+  that number. Weekly regenerating tasks take their interval in weeks, as
+  grommunio-web 5.3 passes it, and store it in minutes; such tasks stored by
+  other clients are no longer rejected as broken. Weekly regenerating tasks
+  saved through grommunio-sync with version 2.4 or older hold the interval
+  in weeks and now show an interval below one week; set their recurrence
+  again.
+* Monthly and yearly tasks that regenerate after completion no longer get
+  occurrence dates a few days off, yearly ones now respect their interval,
+  and expanding such a series without a limit no longer runs endlessly.
+* Meeting updates are now numbered above the sequence number of the meeting,
+  so attendees no longer take an update for outdated after the meeting was
+  changed through CalDAV or another client that only raises the sequence
+  number.
+* Cancellations now have a subject that starts with "Canceled:", both when
+  a meeting or an occurrence is canceled (doCancelInvitation(), as used by
+  grommunio-web and grommunio-sync) and when attendees are removed from a
+  meeting or an occurrence; the prefix was dropped before. Any other subject
+  prefix passed to sendMeetingRequest() is applied now as well.
+* The HTML text of meeting requests, forwarded meeting requests and
+  responses sent from grommunio-web or grommunio-sync is now marked as UTF-8
+  and no longer comes out garbled when the calendar item had another code
+  page.
+* A meeting forwarded to its organizer no longer makes the organizer an
+  attendee of their own meeting.
+* Recurrence data that is cut short or announces more exceptions than it
+  carries no longer aborts with a TypeError or emits PHP warnings; the
+  exceptions read up to that point are kept.
+* Saving a series that ends after a very large number of occurrences no
+  longer runs for minutes. Yearly series with an interval above 99 years are
+  now rejected when saved and skipped as broken when read, like monthly ones
+  above 99 months, instead of slowing down saving and every calendar view.
+* Changing one occurrence of a meeting series that has no owner appointment
+  ID (e.g. created through EWS or iCalendar) no longer emits an "Undefined
+  array key" warning, and the update is no longer sent with an owner
+  appointment ID of 0.
+* PHP 8.5 deprecation warnings from the Keycloak client and from
+  recurrences have been resolved.
+
+Enhancements:
+
+* Meeting forward notifications now carry the new attendees in
+  PidLidForwardNotificationRecipients in the layout Exchange uses, so
+  Exchange understands them. Notifications from Exchange, and those that
+  gromox newer than 3.14 sends when an attendee forwards a meeting in
+  Outlook, are processed as well. Bcc recipients are listed with their type,
+  as Exchange does, and not added to the meeting. Notifications sent by
+  version 2.4 are no longer processed.
+* Added the PR_ATTACH_FLAGS value constants attInvisibleInHtml,
+  attInvisibleInRtf and attRenderedInBody; needed by grommunio-web 5.3.
+* A weekly regenerating task without weekdays now reports the weekday of its
+  start (calcRegenValues()), which grommunio-web 5.3 shows in the recurrence
+  dialog.
+* Recurrences with many exceptions are read much faster and with less
+  memory, e.g. in 5 ms instead of 1.2 s with 200000 deleted occurrences.
+* Meeting forward notifications to many addresses are processed much faster.
+* Saving a series is faster when its exceptions have long subjects or
+  locations.
+* Added helpers packForwardNotificationRecipients() and
+  unpackForwardNotificationRecipients().
+* Added API documentation for the new helpers and for completing and
+  deleting occurrences of recurring tasks.
+* The tests now run in CI and cover the meeting workflow on a mailbox in
+  memory; static analysis targets PHP 8.2.
+
 2.4 (2026-10-10)
 ================
 
